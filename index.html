@@ -65,12 +65,10 @@ dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-n
 </section>
 
 <details style="margin-top:16px">
-<summary>Chiave API e tariffe</summary>
-<label for="orsKey">OpenRouteService (obbligatoria, gratuita)</label>
-<input id="orsKey" type="password" autocomplete="off">
+<summary>Tariffe pedaggi</summary>
 <label for="tariff">Tariffa media pedaggi (€/km, classe A)</label>
 <input id="tariff" type="number" step="0.005" min="0" value="0.09">
-<p class="small">I pedaggi sono una stima: km su strade a pagamento × tariffa media. Per il valore esatto usa il <a href="https://www.autostrade.it" target="_blank" rel="noopener">calcolatore di Autostrade per l'Italia</a> e scrivilo nel campo Pedaggi. La chiave resta solo in questo browser.</p>
+<p class="small">I pedaggi sono una stima: km su strade a pagamento × tariffa media. Per il valore esatto usa il <a href="https://www.autostrade.it" target="_blank" rel="noopener">calcolatore di Autostrade per l'Italia</a> e scrivilo nel campo Pedaggi.</p>
 </details>
 </div>
 
@@ -92,7 +90,7 @@ const store = {
   get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},
   set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}
 };
-$('orsKey').value = store.get('orsKey');
+const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjNlYjk2ZmQwOGQwZDRmYmI5NDMzNzQyMjEwYzZiYTJkIiwiaCI6Im11cm11cjY0In0=';
 
 const map = L.map('map').setView([42.5,12.5],5);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
@@ -135,9 +133,7 @@ async function route(a,b,key){
 }
 
 $('go').onclick = async () => {
-  const ors = $('orsKey').value.trim();
-  store.set('orsKey',ors);
-  if(!ors){say('Inserisci la chiave OpenRouteService in "Chiavi API".',true);return;}
+  const ors = ORS_KEY;
   if(!$('from').value.trim()||!$('to').value.trim()){say('Inserisci partenza e arrivo.',true);return;}
   $('go').disabled = true; say('Calcolo in corso…');
   try{
