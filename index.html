@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Costo viaggio</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f3f4f1;--card:#fff;--ink:#1d2320;--mute:#5d6762;--line:#d9ddd8;--acc:#0b6b3a;--accink:#fff;--err:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#141815;--card:#1d231f;--ink:#e9ede9;--mute:#9aa49e;--line:#323a35;--acc:#3ec17a;--accink:#08210f;--err:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:16px;grid-template-columns:1fr}
+@media(min-width:860px){main{grid-template-columns:380px 1fr;align-items:start}header{grid-column:1/-1}}
+h1{font-size:1.7rem;margin:0 0 4px;letter-spacing:-.01em}
+header p{margin:0;color:var(--mute)}
+section,details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+summary{cursor:pointer;font-weight:600}
+label{display:block;font-size:.9rem;color:var(--mute);margin:12px 0 4px}
+input[type=text],input[type=number],input[type=password],select{width:100%;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:14px;color:var(--ink);font-size:1rem}
+button{margin-top:16px;width:100%;padding:12px;border:0;border-radius:6px;background:var(--acc);color:var(--accink);font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+#map{height:340px;border-radius:10px;border:1px solid var(--line)}
+#out{margin-top:16px}
+.tot{font-size:2.4rem;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+dl{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:12px 0 0}
+dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#msg{margin-top:12px;font-size:.9rem;color:var(--mute)}
+#msg.err{color:var(--err)}
+.small{font-size:.85rem;color:var(--mute);margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Costo del viaggio</h1>
+<p>Percorso sulla mappa, carburante e pedaggi in un solo calcolo.</p>
+</header>
+
+<div>
+<section>
+<label for="from" style="margin-top:0">Partenza</label>
+<input id="from" type="text" placeholder="es. Milano">
+<label for="to">Arrivo</label>
+<input id="to" type="text" placeholder="es. Roma">
+<div class="row">
+<div><label for="cons">Consumo (l/100 km)</label><input id="cons" type="number" step="0.1" min="0" value="6.5"></div>
+<div><label for="fuel">Carburante (€/l)</label><input id="fuel" type="number" step="0.001" min="0" value="1.80"></div>
+</div>
+<div class="row">
+<div><label for="toll">Pedaggi (€)</label><input id="toll" type="number" step="0.01" min="0" placeholder="stima"></div>
+<div><label for="pax">Persone</label><input id="pax" type="number" min="1" value="1"></div>
+</div>
+<div class="row">
+<div><label for="mass">Peso auto + carico (kg)</label><input id="mass" type="number" min="500" step="50" value="1500"></div>
+<div><label for="ftype">Carburante</label><select id="ftype"><option value="32">Benzina</option><option value="36">Diesel</option></select></div>
+</div>
+<label class="chk"><input id="elev" type="checkbox" checked> Considera le salite</label>
+<label class="chk"><input id="rt" type="checkbox"> Andata e ritorno</label>
+<button id="go">Calcola viaggio</button>
+<div id="msg" role="status"></div>
+</section>
+
+<details style="margin-top:16px">
+<summary>Chiave API e tariffe</summary>
+<label for="orsKey">OpenRouteService (obbligatoria, gratuita)</label>
+<input id="orsKey" type="password" autocomplete="off">
+<label for="tariff">Tariffa media pedaggi (€/km, classe A)</label>
+<input id="tariff" type="number" step="0.005" min="0" value="0.09">
+<p class="small">I pedaggi sono una stima: km su strade a pagamento × tariffa media. Per il valore esatto usa il <a href="https://www.autostrade.it" target="_blank" rel="noopener">calcolatore di Autostrade per l'Italia</a> e scrivilo nel campo Pedaggi. La chiave resta solo in questo browser.</p>
+</details>
+</div>
+
+<div>
+<div id="map"></div>
+<section id="out" hidden>
+<div class="tot" id="total"></div>
+<div id="per" class="small"></div>
+<dl id="det"></dl>
+</section>
+</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const eur = n => n.toLocaleString('it-IT',{style:'currency',currency:'EUR'});
+const store = {
+  get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},
+  set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}
+};
+$('orsKey').value = store.get('orsKey');
+
+const map = L.map('map').setView([42.5,12.5],5);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+let layer = L.layerGroup().addTo(map);
+
+function say(t,err){const m=$('msg');m.textContent=t;m.className=err?'err':'';}
+
+async function geocode(text,key){
+  const r = await fetch('https://api.openrouteservice.org/geocode/search?size=1&api_key='+encodeURIComponent(key)+'&text='+encodeURIComponent(text));
+  if(!r.ok) throw new Error('Ricerca indirizzo non riuscita ('+r.status+'). Controlla la chiave OpenRouteService.');
+  const j = await r.json();
+  if(!j.features.length) throw new Error('Luogo non trovato: '+text);
+  const [lon,lat] = j.features[0].geometry.coordinates;
+  return {lat,lon,label:j.features[0].properties.label};
+}
+
+function climb(c,t){
+  // dislivello con filtro anti-rumore: ignora variazioni sotto t metri
+  let up=0,down=0,ref=c[0][2]||0;
+  for(const pt of c){
+    const e=pt[2]; if(typeof e!=='number') continue;
+    if(e-ref>=t){up+=e-ref;ref=e;}
+    else if(ref-e>=t){down+=ref-e;ref=e;}
+  }
+  return {up,down};
+}
+
+async function route(a,b,key){
+  const r = await fetch('https://api.openrouteservice.org/v2/directions/driving-car/geojson',{
+    method:'POST',
+    headers:{Authorization:key,'Content-Type':'application/json'},
+    body:JSON.stringify({coordinates:[[a.lon,a.lat],[b.lon,b.lat]],elevation:true,extra_info:['tollways']})
+  });
+  if(!r.ok) throw new Error('Calcolo percorso non riuscito ('+r.status+').');
+  const f = (await r.json()).features[0];
+  const p = f.properties;
+  const tw = ((p.extras && p.extras.tollways && p.extras.tollways.summary) || []).find(x=>x.value===1);
+  return {km:p.summary.distance/1000, sec:p.summary.duration, coords:f.geometry.coordinates,
+    tollKm:tw?tw.distance/1000:0, ...(()=>{const k=climb(f.geometry.coordinates,15);return {up:k.up,down:k.down};})()};
+}
+
+$('go').onclick = async () => {
+  const ors = $('orsKey').value.trim();
+  store.set('orsKey',ors);
+  if(!ors){say('Inserisci la chiave OpenRouteService in "Chiavi API".',true);return;}
+  if(!$('from').value.trim()||!$('to').value.trim()){say('Inserisci partenza e arrivo.',true);return;}
+  $('go').disabled = true; say('Calcolo in corso…');
+  try{
+    const [a,b] = await Promise.all([geocode($('from').value,ors),geocode($('to').value,ors)]);
+    const rt = await route(a,b,ors);
+
+    layer.clearLayers();
+    const line = L.polyline(rt.coords.map(c=>[c[1],c[0]]),{color:'#0b6b3a',weight:5}).addTo(layer);
+    L.marker([a.lat,a.lon]).addTo(layer); L.marker([b.lat,b.lon]).addTo(layer);
+    map.fitBounds(line.getBounds(),{padding:[20,20]});
+
+    let toll = parseFloat($('toll').value);
+    let note = '';
+    if(isNaN(toll)){
+      toll = rt.tollKm*(parseFloat($('tariff').value)||0);
+      note = 'Pedaggi stimati: '+rt.tollKm.toFixed(0)+' km a pagamento × tariffa media. Per il dato esatto usa il calcolatore di Autostrade.';
+    } else { note='Pedaggi inseriti da te (per singolo tragitto).'; }
+
+    const mult = $('rt').checked ? 2 : 1;
+    const km = rt.km*mult, cons = parseFloat($('cons').value)||0, price = parseFloat($('fuel').value)||0;
+    const base = km*cons/100;
+    const ascent = $('elev').checked ? (mult===2 ? rt.up+rt.down : rt.up) : 0;
+    const extraL = ascent*(parseFloat($('mass').value)||0)*9.81/(0.25*parseFloat($('ftype').value)*1e6);
+    const liters = base+extraL, fuelCost = liters*price, tollTot = toll*mult;
+    const total = fuelCost+tollTot, pax = Math.max(1,parseInt($('pax').value)||1);
+    const h = Math.floor(rt.sec/3600), m = Math.round(rt.sec%3600/60);
+
+    $('total').textContent = eur(total);
+    $('per').textContent = pax>1 ? eur(total/pax)+' a persona ('+pax+' persone)' : 'Costo totale del viaggio';
+    $('det').innerHTML = [
+      ['Distanza',km.toFixed(0)+' km'+(mult===2?' (A/R)':'')],
+      ['Durata (solo andata)',h+' h '+m+' min'],
+      ['Carburante',liters.toFixed(1)+' l · '+eur(fuelCost)],
+      ['Salite'+(mult===2?' (A/R)':''),ascent.toFixed(0)+' m · +'+extraL.toFixed(1)+' l'],
+      ['Dislivello andata','+'+rt.up.toFixed(0)+' m / −'+rt.down.toFixed(0)+' m'],
+      ['Pedaggi',eur(tollTot)],
+      ['Costo per km',eur(total/km)]
+    ].map(x=>'<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>').join('');
+    $('out').hidden = false;
+    say(note);
+  }catch(e){
+    say(e instanceof TypeError ? 'Richiesta bloccata dal browser. Apri la pagina da un server locale (http://localhost:8000) e disattiva eventuali ad-blocker.' : e.message,true);
+  }
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>
