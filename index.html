@@ -99,7 +99,7 @@ let layer = L.layerGroup().addTo(map);
 function say(t,err){const m=$('msg');m.textContent=t;m.className=err?'err':'';}
 
 async function geocode(text,key){
-  const r = await fetch('https://api.openrouteservice.org/geocode/search?size=1&api_key='+encodeURIComponent(key)+'&text='+encodeURIComponent(text));
+  const r = await fetch('https://api.heigit.org/pelias/v1/search?size=1&api_key='+encodeURIComponent(key)+'&text='+encodeURIComponent(text)).catch(()=>{throw new Error('Ricerca indirizzo: richiesta bloccata (rete, ad-blocker o chiave non accettata).');});
   if(!r.ok) throw new Error('Ricerca indirizzo non riuscita ('+r.status+'). Controlla la chiave OpenRouteService.');
   const j = await r.json();
   if(!j.features.length) throw new Error('Luogo non trovato: '+text);
@@ -119,11 +119,11 @@ function climb(c,t){
 }
 
 async function route(a,b,key){
-  const r = await fetch('https://api.openrouteservice.org/v2/directions/driving-car/geojson',{
+  const r = await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson',{
     method:'POST',
     headers:{Authorization:key,'Content-Type':'application/json'},
     body:JSON.stringify({coordinates:[[a.lon,a.lat],[b.lon,b.lat]],elevation:true,extra_info:['tollways']})
-  });
+  }).catch(()=>{throw new Error('Calcolo percorso: richiesta bloccata (rete, ad-blocker o chiave non accettata).');});
   if(!r.ok) throw new Error('Calcolo percorso non riuscito ('+r.status+').');
   const f = (await r.json()).features[0];
   const p = f.properties;
@@ -175,7 +175,7 @@ $('go').onclick = async () => {
     $('out').hidden = false;
     say(note);
   }catch(e){
-    say(e instanceof TypeError ? 'Richiesta bloccata dal browser. Apri la pagina da un server locale (http://localhost:8000) e disattiva eventuali ad-blocker.' : e.message,true);
+    say(e.message,true);
   }
   $('go').disabled = false;
 };
